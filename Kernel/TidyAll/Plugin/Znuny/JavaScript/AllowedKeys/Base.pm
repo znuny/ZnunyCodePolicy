@@ -145,8 +145,13 @@ sub validate_source {    ## no critic
     }
 
     for my $Msg (@ErrorMessages) {
-        $Self->AddErrorMessage($Msg);
-    }
+        # TODO: Denny, change to error message, after all checks are done
+        # $Self->AddErrorMessage($Msg);
+        $Self->AddMessage(
+            Message  => $Msg,
+            Priority => 'notice',
+        );
+}
 
     return;
 }
