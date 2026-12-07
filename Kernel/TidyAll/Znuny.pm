@@ -26,6 +26,8 @@ use POSIX ":sys_wait_h";
 use Term::ANSIColor;
 use File::Find;
 use File::Spec;
+use Fcntl ();
+use Storable ();
 
 =head2 new_from_conf_file()
 
@@ -505,7 +507,8 @@ sub _AssembleFilePathsToCheck {
         && length $Param{Directory}
     ) {
         my $FilePathsOfDirectory = $Self->_FindFilesInDirectory(
-            File::Spec->catfile( $Self->{root_dir}, $Param{Directory} )
+            File::Spec->catfile( $Self->{root_dir}, $Param{Directory} ),
+            SkipGitIgnored => 1,
         );
 
         push @FilePaths, @{$FilePathsOfDirectory};
@@ -513,7 +516,7 @@ sub _AssembleFilePathsToCheck {
 
     # All files
     elsif ( $Param{AllFiles} ) {
-        my $FilePathsOfDirectory = $Self->_FindFilesInDirectory( $Self->{root_dir} );
+        my $FilePathsOfDirectory = $Self->_FindFilesInDirectory( $Self->{root_dir}, SkipGitIgnored => 1 );
 
         push @FilePaths, @{$FilePathsOfDirectory};
     }
@@ -556,7 +559,7 @@ sub _AssembleFilePathsToCheck {
     return \@FilePaths;
 }
 
-=head2
+=head2 _FindFilesInDirectory()
 
     Returns list of relative file paths in given directory (and its sub directories).
 
@@ -570,10 +573,39 @@ sub _AssembleFilePathsToCheck {
         # ...
     ];
 
+    If SkipGitIgnored is set and the root directory is a git repository, files that are ignored by git
+    (e.g. generated files like Kernel/Config/Files/ZZZAAuto.pm) are not returned.
+
+    my $FilePaths = $TidyAllObject->_FindFilesInDirectory( 'Kernel/System', SkipGitIgnored => 1 );
+
 =cut
 
 sub _FindFilesInDirectory {
-    my ( $Self, $Directory ) = @_;
+    my ( $Self, $Directory, %Param ) = @_;
+
+    # Some global hard ignores that are meant to speed up the loading process,
+    #   as applying the TidyAll ignore/select rules can be quite slow.
+    my $IsHardIgnored = sub {
+        my $Name = shift;
+
+        return 1 if $Name =~ m{/\.git/};
+        return 1 if $Name =~ m{/\.tidyall.d/};
+        return 1 if $Name =~ m{/\.vscode/};
+        return 1 if $Name =~ m{/node_modules/};
+        return 1 if $Name =~ m{/js-cache/};
+        return 1 if $Name =~ m{/css-cache/};
+        return 1 if $Name =~ m{/var/tmp/} && $Name !~ m{.*\.sample\z};
+        return 1 if $Name =~ m{/var/public/dist/};
+
+        return 0;
+    };
+
+    if ( $Param{SkipGitIgnored} ) {
+        my $FilePaths = $Self->_FindFilesInDirectoryViaGit( $Directory, $IsHardIgnored );
+        return $FilePaths if $FilePaths;
+
+        # Not a git repository: fall back to scanning the directory.
+    }
 
     my @FilePaths;
 
@@ -585,16 +617,7 @@ sub _FindFilesInDirectory {
         # Also skip symbolic links, TidyAll does not like them.
         return if ( -l $File::Find::name );
 
-        # Some global hard ignores that are meant to speed up the loading process,
-        #   as applying the TidyAll ignore/select rules can be quite slow.
-        return if $File::Find::name =~ m{/\.git/};
-        return if $File::Find::name =~ m{/\.tidyall.d/};
-        return if $File::Find::name =~ m{/\.vscode/};
-        return if $File::Find::name =~ m{/node_modules/};
-        return if $File::Find::name =~ m{/js-cache/};
-        return if $File::Find::name =~ m{/css-cache/};
-        return if $File::Find::name =~ m{/var/tmp/} && $File::Find::name !~ m{.*\.sample\z};
-        return if $File::Find::name =~ m{/var/public/dist/};
+        return if $IsHardIgnored->($File::Find::name);
 
         push @FilePaths, File::Spec->abs2rel(
             $File::Find::name,
@@ -606,6 +629,49 @@ sub _FindFilesInDirectory {
         $FilePathFilter,
         $Directory,
     );
+
+    return \@FilePaths;
+}
+
+# Returns list of relative file paths (tracked and untracked but not git-ignored files) or undef
+#   if the root directory is no git repository.
+sub _FindFilesInDirectoryViaGit {
+    my ( $Self, $Directory, $IsHardIgnored ) = @_;
+
+    my $RootDirectory = $Self->{root_dir};
+    my $RelDirectory  = File::Spec->abs2rel( $Directory, $RootDirectory );
+
+    my $Quote = sub {
+        my $String = shift;
+        $String =~ s{'}{'\\''}xmsg;
+        return "'$String'";
+    };
+
+    my $Command = 'git -C ' . $Quote->($RootDirectory) . ' ls-files -z --cached --others --exclude-standard';
+    if ( $RelDirectory ne '.' && length $RelDirectory ) {
+        $Command .= ' -- ' . $Quote->($RelDirectory);
+    }
+
+    my $Output = `$Command 2>/dev/null`;
+    return if $? != 0 || !defined $Output;
+
+    my %Seen;
+    my @FilePaths;
+
+    FILEPATH:
+    for my $FilePath ( split /\0/, $Output ) {
+        next FILEPATH if !length $FilePath;
+        next FILEPATH if $Seen{$FilePath}++;
+
+        # Skip deleted files, directories (submodules) and symbolic links.
+        my $AbsolutePath = File::Spec->catfile( $RootDirectory, $FilePath );
+        next FILEPATH if !-f $AbsolutePath;
+        next FILEPATH if -l $AbsolutePath;
+
+        next FILEPATH if $IsHardIgnored->( '/' . $FilePath );
+
+        push @FilePaths, $FilePath;
+    }
 
     return \@FilePaths;
 }
@@ -714,12 +780,55 @@ sub GetSOPMFilePathFromTidyAllFilePath {
     return $SOPMFilePath;
 }
 
+=head2 GetDefaultProcessLimit()
+
+    Returns the default maximum number of parallel processes.
+
+    my $ProcessLimit = $TidyAllObject->GetDefaultProcessLimit();
+
+    The value of the environment variable ZNUNY_CODE_POLICY_PROCESS_LIMIT is used if set.
+    Otherwise the number of available CPU cores (but at most 16) is used.
+    If the number of cores can not be determined, 6 is returned.
+
+=cut
+
+sub GetDefaultProcessLimit {
+    my ( $Self, %Param ) = @_;
+
+    my $EnvLimit = $ENV{ZNUNY_CODE_POLICY_PROCESS_LIMIT};
+    if ( defined $EnvLimit && $EnvLimit =~ m{\A\d+\z}xms && $EnvLimit > 0 ) {
+        return $EnvLimit;
+    }
+
+    my $CPUCount = $Self->_GetCPUCount();
+    return 6 if !$CPUCount;
+
+    my $MaxDefault = 16;
+    return $CPUCount > $MaxDefault ? $MaxDefault : $CPUCount;
+}
+
+sub _GetCPUCount {
+    my ( $Self, %Param ) = @_;
+
+    # Linux and macOS
+    for my $Command ( 'getconf _NPROCESSORS_ONLN', 'nproc', 'sysctl -n hw.ncpu' ) {
+        my $Output = eval { scalar `$Command 2>/dev/null` };
+        next if !defined $Output;
+
+        if ( $Output =~ m{\A\s*(\d+)\s*\z}xms && $1 > 0 ) {
+            return $1;
+        }
+    }
+
+    return 0;
+}
+
 =head2 ProcessFilePathsParallel()
 
     Executes TidyAll plugins for given file paths in parallel with multiple processes.
 
     my $Result = $TidyAllObject->ProcessFilePathsParallel(
-        ProcessLimit     => 5,  # optional, defaults to setting of env var ZNUNY_CODE_POLICY_PROCESS_LIMIT or 6
+        ProcessLimit     => 5,  # optional, see GetDefaultProcessLimit()
         FilePathsToCheck => [], # array with relative file paths to check
     );
 
@@ -730,8 +839,11 @@ sub GetSOPMFilePathFromTidyAllFilePath {
 sub ProcessFilePathsParallel {
     my ( $Self, %Param ) = @_;
 
-    my $ProcessLimit     = $Param{ProcessLimit} // $ENV{ZNUNY_CODE_POLICY_PROCESS_LIMIT} // 6;
+    my $ProcessLimit     = $Param{ProcessLimit} // $Self->GetDefaultProcessLimit();
     my @FilePathsToCheck = @{ $Param{FilePathsToCheck} // [] };
+
+    # No need for more processes than files.
+    $ProcessLimit = scalar @FilePathsToCheck if $ProcessLimit > @FilePathsToCheck;
 
     # No parallel processing needed: execute directly.
     if ( $ProcessLimit <= 1 ) {
@@ -749,10 +861,63 @@ sub ProcessFilePathsParallel {
         return $Self->GetFileCheckResults();
     }
 
-    # Parallel processing: Chunk the data and execute the chunks in parallel.
-    #
-    # TidyAll's built-in --jobs flag is not used, it seems to be way too slow,
-    #   perhaps because of forking for each single job.
+    print "Using up to $ProcessLimit parallel processes.\n\n";
+
+    # Most expensive (largest) files first, for better load balancing.
+    my %FileSizes       = map { $_ => ( -s $_ // 0 ) } @FilePathsToCheck;
+    my @SortedFilePaths = sort { $FileSizes{$b} <=> $FileSizes{$a} || $a cmp $b } @FilePathsToCheck;
+
+    return $Self->_ProcessItemsParallel(
+        ProcessLimit => $ProcessLimit,
+        Items        => \@SortedFilePaths,
+        ProcessItem  => sub {
+            my ($FilePath) = @_;
+
+            my @Results = $Self->process_paths($FilePath);
+
+            for my $Result (@Results) {
+                $Self->AddFileCheckResult(
+                    FilePath            => $Result->path(),
+                    TidyAllResultObject => $Result,
+                );
+            }
+        },
+    );
+}
+
+=head2 _ProcessItemsParallel()
+
+    Processes the given items with multiple child processes.
+
+    The items are not split into fixed chunks. Instead, every child process
+    takes the next item from a shared queue as soon as it is done with its
+    previous one. This keeps all processes busy until the end, even if the
+    items differ a lot in processing time. Pass the items sorted by expected
+    processing time (most expensive first) for the best result.
+
+    my $Result = $TidyAllObject->_ProcessItemsParallel(
+        ProcessLimit => 8,
+        Items        => [ 'Kernel/System/Ticket.pm', ... ],
+        ProcessItem  => sub { my ($Item) = @_; ... },   # executed in child process, must add results via AddFileCheckResult()
+    );
+
+    Returns hash ref with the merged file check results of all child processes.
+
+=cut
+
+sub _ProcessItemsParallel {
+    my ( $Self, %Param ) = @_;
+
+    my @Items        = @{ $Param{Items} // [] };
+    my $ProcessItem  = $Param{ProcessItem};
+    my $ProcessLimit = $Param{ProcessLimit};
+
+    my $ItemCount = scalar @Items;
+    return {} if !$ItemCount;
+
+    # No need for more processes than items.
+    $ProcessLimit = $ItemCount if $ProcessLimit > $ItemCount;
+
     my %ActiveChildPID;
 
     my $Stop = sub {
@@ -769,40 +934,43 @@ sub ProcessFilePathsParallel {
     local $SIG{INT}  = sub { $Stop->() };
     local $SIG{TERM} = sub { $Stop->() };
 
-    print "Using up to $ProcessLimit parallel processes.\n\n";
-
     # To store results from child processes.
     my $TempDirectory = File::Temp->newdir() || die "Could not create temporary directory: $!";
 
-    # split chunks of files for every process
-    my @Chunks;
-    my $ChunkCount = 0;
-
-    for my $FilePath (@FilePathsToCheck) {
-        my $ChunkIndex = $ChunkCount % $ProcessLimit;
-        push @{ $Chunks[$ChunkIndex] }, $FilePath;
-
-        $ChunkCount++;
+    # Shared queue: file with the index of the next item to process.
+    my $QueueFile = "$TempDirectory/queue";
+    {
+        open my $QueueFH, '>', $QueueFile or die "Could not create queue file $QueueFile: $!";
+        print {$QueueFH} sprintf( '%016d', 0 );
+        close $QueueFH;
     }
 
-    CHUNK:
-    for my $Chunk (@Chunks) {
+    for ( 1 .. $ProcessLimit ) {
 
         # Create a child process.
         my $PID = fork;
-        if ( $PID < 0 ) {
+        if ( !defined $PID ) {
             die "Unable to fork child process";
         }
 
         # Child process.
         if ( !$PID ) {
-            my @Results = $Self->process_paths( @{$Chunk} );
+            open my $QueueFH, '+<', $QueueFile or die "Could not open queue file $QueueFile: $!";
 
-            for my $Result (@Results) {
-                $Self->AddFileCheckResult(
-                    FilePath            => $Result->path(),
-                    TidyAllResultObject => $Result,
-                );
+            while (1) {
+
+                # Atomically fetch and increase the index of the next item.
+                flock( $QueueFH, Fcntl::LOCK_EX() ) or die "Could not lock queue file: $!";
+                sysseek( $QueueFH, 0, 0 );
+                sysread( $QueueFH, my $Buffer, 16 );
+                my $Index = int( $Buffer // 0 );
+                sysseek( $QueueFH, 0, 0 );
+                syswrite( $QueueFH, sprintf( '%016d', $Index + 1 ) );
+                flock( $QueueFH, Fcntl::LOCK_UN() );
+
+                last if $Index >= $ItemCount;
+
+                $ProcessItem->( $Items[$Index] );
             }
 
             my $ChildPID = $$;
@@ -820,34 +988,31 @@ sub ProcessFilePathsParallel {
 
     my %ResultsBySOPMFilePath;
 
-    # Check the status of all child processes every 0.1 seconds.
-    # Wait for all child processes to be finished.
-    while (%ActiveChildPID) {
-        sleep 0.1;
+    # Wait for all child processes to be finished (blocking, no busy waiting).
+    PID:
+    for my $PID ( sort { $a <=> $b } keys %ActiveChildPID ) {
+        my $WaitResult;
+        while ( ( $WaitResult = waitpid( $PID, 0 ) ) != $PID ) {
 
-        PID:
-        for my $PID ( sort keys %ActiveChildPID ) {
-            my $WaitResult = waitpid( $PID, WNOHANG );
-            next PID if !$WaitResult;
-
-            die "Child process '$PID' exited with errors: $?" if $WaitResult == -1;
-
-            my $TempFile = "$TempDirectory/$PID.tmp";
-            if ( !-r $TempFile ) {
-                die "Could not read results of process $PID from file $TempFile";
-            }
-
-            my $ResultsBySOPMFilePath = Storable::retrieve($TempFile);
-            unlink $TempFile;
-
-            # Join the child results.
-            %ResultsBySOPMFilePath = (
-                %ResultsBySOPMFilePath,
-                %{ $ResultsBySOPMFilePath // {} },
-            );
-
-            delete $ActiveChildPID{$PID};
+            # waitpid() was interrupted by a signal: retry. -1 means that the process does not exist (anymore).
+            die "Child process '$PID' exited with errors: $?" if $WaitResult == -1 && !$!{EINTR};
         }
+
+        my $TempFile = "$TempDirectory/$PID.tmp";
+        if ( !-r $TempFile ) {
+            die "Could not read results of process $PID from file $TempFile";
+        }
+
+        my $ChildResults = Storable::retrieve($TempFile);
+        unlink $TempFile;
+
+        # Join the child results.
+        %ResultsBySOPMFilePath = (
+            %ResultsBySOPMFilePath,
+            %{ $ChildResults // {} },
+        );
+
+        delete $ActiveChildPID{$PID};
     }
 
     return \%ResultsBySOPMFilePath;
@@ -858,7 +1023,7 @@ sub ProcessFilePathsParallel {
     Executes TidyAll plugins for given file paths in parallel with multiple processes.
 
     my $Result = $TidyAllObject->ProcessFileContentsParallel(
-        ProcessLimit        => 5,  # optional, defaults to setting of env var ZNUNY_CODE_POLICY_PROCESS_LIMIT or 6
+        ProcessLimit        => 5,  # optional, see GetDefaultProcessLimit()
         FileContentsToCheck => { # hash with relative file paths and their content to check
             'Kernel/System/CSV.pm' => 'content of file...',
             # ...
@@ -872,8 +1037,11 @@ sub ProcessFilePathsParallel {
 sub ProcessFileContentsParallel {
     my ( $Self, %Param ) = @_;
 
-    my $ProcessLimit        = $Param{ProcessLimit} // $ENV{ZNUNY_CODE_POLICY_PROCESS_LIMIT} // 6;
+    my $ProcessLimit        = $Param{ProcessLimit} // $Self->GetDefaultProcessLimit();
     my %FileContentsToCheck = %{ $Param{FileContentsToCheck} // {} };
+
+    # No need for more processes than files.
+    $ProcessLimit = scalar keys %FileContentsToCheck if $ProcessLimit > keys %FileContentsToCheck;
 
     # No parallel processing needed: execute directly.
     if ( $ProcessLimit <= 1 ) {
@@ -893,110 +1061,28 @@ sub ProcessFileContentsParallel {
         return $Self->GetFileCheckResults();
     }
 
-    # Parallel processing: Chunk the data and execute the chunks in parallel.
-    #
-    # TidyAll's built-in --jobs flag is not used, it seems to be way too slow,
-    #   perhaps because of forking for each single job.
-    my %ActiveChildPID;
-
-    my $Stop = sub {
-
-        # Propagate kill signal to all forks
-        for my $PID ( sort keys %ActiveChildPID ) {
-            kill 9, $PID;
-        }
-
-        print "Stopped by user\n";
-        return 1;
-    };
-
-    local $SIG{INT}  = sub { $Stop->() };
-    local $SIG{TERM} = sub { $Stop->() };
-
     print "Using up to $ProcessLimit parallel processes.\n\n";
 
-    # To store results from child processes.
-    my $TempDirectory = File::Temp->newdir() || die "Could not create temporary directory: $!";
+    # Most expensive (largest) contents first, for better load balancing.
+    my @SortedFilePaths = sort {
+        length( $FileContentsToCheck{$b} // '' ) <=> length( $FileContentsToCheck{$a} // '' )
+            || $a cmp $b
+    } keys %FileContentsToCheck;
 
-    # split chunks of files for every process
-    my @Chunks;
-    my $ChunkCount = 0;
+    return $Self->_ProcessItemsParallel(
+        ProcessLimit => $ProcessLimit,
+        Items        => \@SortedFilePaths,
+        ProcessItem  => sub {
+            my ($FilePathToCheck) = @_;
 
-    for my $FilePath ( sort keys %FileContentsToCheck ) {
-        my $ChunkIndex = $ChunkCount % $ProcessLimit;
-        push @{ $Chunks[$ChunkIndex] }, $FilePath;
+            my $Result = $Self->process_source( $FileContentsToCheck{$FilePathToCheck}, $FilePathToCheck );
 
-        $ChunkCount++;
-    }
-
-    CHUNK:
-    for my $Chunk (@Chunks) {
-
-        # Create a child process.
-        my $PID = fork;
-        if ( $PID < 0 ) {
-            die "Unable to fork child process";
-        }
-
-        # Child process.
-        if ( !$PID ) {
-            for my $FilePathToCheck ( @{$Chunk} ) {
-                my $FileContentToCheck = $FileContentsToCheck{$FilePathToCheck};
-
-                my $Result = $Self->process_source( $FileContentToCheck, $FilePathToCheck );
-
-                $Self->AddFileCheckResult(
-                    FilePath            => $Result->path(),
-                    TidyAllResultObject => $Result,
-                );
-            }
-
-            my $ChildPID = $$;
-            Storable::store( $Self->GetFileCheckResults(), "$TempDirectory/$ChildPID.tmp" );
-
-            # Close child process at the end.
-            exit 0;
-        }
-
-        # Parent process.
-        $ActiveChildPID{$PID} = {
-            PID => $PID,
-        };
-    }
-
-    my %ResultsBySOPMFilePath;
-
-    # Check the status of all child processes every 0.1 seconds.
-    # Wait for all child processes to be finished.
-    while (%ActiveChildPID) {
-        sleep 0.1;
-
-        PID:
-        for my $PID ( sort keys %ActiveChildPID ) {
-            my $WaitResult = waitpid( $PID, WNOHANG );
-            next PID if !$WaitResult;
-
-            die "Child process '$PID' exited with errors: $?" if $WaitResult == -1;
-
-            my $TempFile = "$TempDirectory/$PID.tmp";
-            if ( !-r $TempFile ) {
-                die "Could not read results of process $PID from file $TempFile";
-            }
-
-            my $ResultsBySOPMFilePath = Storable::retrieve($TempFile);
-            unlink $TempFile;
-
-            # Join the child results.
-            %ResultsBySOPMFilePath = (
-                %ResultsBySOPMFilePath,
-                %{ $ResultsBySOPMFilePath // {} },
+            $Self->AddFileCheckResult(
+                FilePath            => $Result->path(),
+                TidyAllResultObject => $Result,
             );
-
-            delete $ActiveChildPID{$PID};
-        }
-    }
-
-    return \%ResultsBySOPMFilePath;
+        },
+    );
 }
 
 =head2 PrintResults()

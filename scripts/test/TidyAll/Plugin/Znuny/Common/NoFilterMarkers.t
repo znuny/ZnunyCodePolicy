@@ -1,9 +1,9 @@
 # --
-# Copyright (C) 2012-2025 Znuny GmbH, https://znuny.com/
+# Copyright (C) 2012 Znuny GmbH, https://znuny.com/
 # --
 # This software comes with ABSOLUTELY NO WARRANTY. For details, see
-# the enclosed file COPYING for license information (GPL). If you
-# did not receive this file, see https://www.gnu.org/licenses/gpl-3.0.txt.
+# the enclosed file COPYING for license information (AGPL). If you
+# did not receive this file, see http://www.gnu.org/licenses/agpl.txt.
 # --
 
 ## nofilter(TidyAll::Plugin::Znuny::Common::NoFilter)
@@ -17,21 +17,24 @@ use utf8;
 
 use scripts::test::TidyAll::Plugin::Znuny;
 
+# Make the test plugin known to the module loader (file scope, so it stays for the whole run).
+local $INC{'TidyAll/Plugin/Znuny/Test/LineCountChanger.pm'} = 1;
+
 # Test plugin that changes the number of lines:
 # Duplicates lines starting with 'DUPLICATE ME' and removes lines starting with 'DELETE ME'.
 {
+
     package TidyAll::Plugin::Znuny::Test::LineCountChanger;    ## no critic
 
     use parent qw(TidyAll::Plugin::Znuny::Base);
 
-    $INC{'TidyAll/Plugin/Znuny/Test/LineCountChanger.pm'} = 1;
-
-    sub transform_source {    ## no critic
+    sub transform_source {                                     ## no critic
         my ( $Self, $Code ) = @_;
 
         my @NewLines;
+        LINE:
         for my $Line ( split /\n/, $Code, -1 ) {
-            next if $Line =~ m{\ADELETE ME};
+            next LINE if $Line =~ m{\ADELETE ME};
 
             push @NewLines, $Line;
             push @NewLines, $Line if $Line =~ m{\ADUPLICATE ME};
@@ -304,8 +307,8 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->OTRSInfoGet();
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
+$EnvObject->ZnunyInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
@@ -321,9 +324,9 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
 $EnvObject->OTRSInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Deprecated::OTRSInfoGet)
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
@@ -340,18 +343,18 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
 ## nofilter-start
-$EnvObject->OTRSInfoGet();
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
+$EnvObject->ZnunyInfoGet();
 ## nofilter-end
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
 ## nofilter-start
-$EnvObject->OTRSInfoGet();
-$EnvObject->OTRSInfoGet();
+$EnvObject->ZnunyInfoGet();
+$EnvObject->ZnunyInfoGet();
 ## nofilter-end
 $EnvObject->ZnunyInfoGet();
 EOF
@@ -365,7 +368,7 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->OTRSInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)
+$EnvObject->ZnunyInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)

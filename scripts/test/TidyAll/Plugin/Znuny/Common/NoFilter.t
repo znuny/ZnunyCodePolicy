@@ -156,7 +156,8 @@ my $Dump = Dumper($Data);
 ## nofilter-end
 ## nofilter-end
 EOF
-        ExpectedMessageSubstring => 'Line 2: Found nofilter-start inside the nofilter block that was started in line 1.',
+        ExpectedMessageSubstring =>
+            'Line 2: Found nofilter-start inside the nofilter block that was started in line 1.',
     },
     {
         Name     => 'nofilter-start and nofilter-end for different plugins do not belong together',

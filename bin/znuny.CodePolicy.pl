@@ -83,7 +83,7 @@ Options:
     -v, --verbose              Activate diagnostics (lists loaded extension files)
     -i, --install-eslint       Install ESLint via npm
     -m, --mode                 Use custom Code::TidyAll mode (default: cli)
-    -p, --process-limit        Max. number of processes to use (default: environment variable ZNUNY_CODE_POLICY_PROCESS_LIMIT if set, otherwise 6)
+    -p, --process-limit        Max. number of processes to use (default: environment variable ZNUNY_CODE_POLICY_PROCESS_LIMIT if set, otherwise number of CPU cores, max. 16)
     -a, --all-files            Checks all files in all subdirectories recursively
     -s, --staged-files         Checks only files staged for a Git commit
     -f, --file-path            Checks only given file
