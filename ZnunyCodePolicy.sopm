@@ -87,10 +87,13 @@
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/Deprecated/OTRSTimeZoneSetting.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/Documentation/ImagePath.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/Documentation/Title.pm"/>
-        <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/UserPreferencesAllowedKeys.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/AlertFunction.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/DebugCode.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/ESLint.pm"/>
+        <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/AgentPreferences.pm"/>
+        <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/AgentSession.pm"/>
+        <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/Base.pm"/>
+        <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/CustomerPreferences.pm"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/ESLint/legacy.eslintrc.js"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/ESLint/package.json"/>
         <File Permission="660" Location="Kernel/TidyAll/Plugin/Znuny/JavaScript/ESLint/Rules/no-window.js"/>
@@ -247,7 +250,9 @@
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/AlertFunction.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/DebugCode.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/ESLint.t"/>
-        <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/UserPreferencesAllowedKeys.t"/>
+        <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/AgentPreferences.t"/>
+        <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/AgentSession.t"/>
+        <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/JavaScript/AllowedKeys/CustomerPreferences.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Legal/LicenseValidator.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Legal/UpdateOTRSCopyright.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Legal/UpdateZnunyCopyright.t"/>

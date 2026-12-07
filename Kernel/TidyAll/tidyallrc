@@ -283,7 +283,13 @@ select = doc/**/*.md
 [+TidyAll::Plugin::Znuny::JavaScript::AlertFunction]
 select = **/*.js
 
-[+TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys]
+[+TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences]
+select = **/*.js
+
+[+TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::CustomerPreferences]
+select = **/*.js
+
+[+TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentSession]
 select = **/*.js
 
 [+TidyAll::Plugin::Znuny::JavaScript::DebugCode]

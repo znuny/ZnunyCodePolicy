@@ -18,7 +18,7 @@ my @Tests = (
     {
         Name     => 'No PreferencesUpdate usage',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Source   => <<'EOF',
 Core.UI.Dialog.ShowAlert('Title', 'Body');
 EOF
@@ -26,7 +26,7 @@ EOF
     {
         Name     => 'PreferencesUpdate in single-line comment is ignored',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Source   => <<'EOF',
 // Core.Agent.PreferencesUpdate('UserSystemConfigurationCategory', SelectedCategory);
 EOF
@@ -34,43 +34,50 @@ EOF
     {
         Name     => 'PreferencesUpdate in block-comment-start line is ignored',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Source   => <<'EOF',
 /* Core.Agent.PreferencesUpdate('UserSystemConfigurationCategory', SelectedCategory); */
 EOF
     },
     {
-        Name     => 'Single PreferencesUpdate call shows notice',
+        Name     => 'Known preference key matches AllowedKeys XML patterns (no messages)',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Source   => <<'EOF',
 Core.Agent.PreferencesUpdate('UserSystemConfigurationCategory', SelectedCategory);
 EOF
-        ExpectedMessageSubstring => [
-            'Found Core.Agent.PreferencesUpdate call(s).',
-            'UserPreferencesUpdate###<Context>',
-            q{Line 1: Core.Agent.PreferencesUpdate('UserSystemConfigurationCategory', SelectedCategory);},
-        ],
     },
     {
-        Name     => 'Multiple PreferencesUpdate calls report all affected lines',
+        Name     => 'Unknown preference key reports error',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Source   => <<'EOF',
-if (Condition) {
-    Core.Agent.PreferencesUpdate('A', ValueA);
-}
-Core.Agent.PreferencesUpdate('B', ValueB);
+Core.Agent.PreferencesUpdate('TotallyUnknownPreferenceKeyZZZ', SomeValue);
 EOF
         ExpectedMessageSubstring => [
-            'Line 2:     Core.Agent.PreferencesUpdate(\'A\', ValueA);',
-            'Line 4: Core.Agent.PreferencesUpdate(\'B\', ValueB);',
+            "Key 'TotallyUnknownPreferenceKeyZZZ'",
+            'AgentPreferences::AJAXUpdate::AllowedKeys###*',
         ],
     },
     {
-        Name     => 'Notice still shown with unrelated config settings',
+        Name     => 'Multiple unknown keys report multiple errors',
         Filename => 'Test.js',
-        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::UserPreferencesAllowedKeys)],
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
+        Source   => <<'EOF',
+if (Condition) {
+    Core.Agent.PreferencesUpdate('UnknownKeyA', ValueA);
+}
+Core.Agent.PreferencesUpdate('UnknownKeyB', ValueB);
+EOF
+        ExpectedMessageSubstring => [
+            "Key 'UnknownKeyA'",
+            "Key 'UnknownKeyB'",
+        ],
+    },
+    {
+        Name     => 'Notice when AllowedKeys XML cannot be loaded (wrong RootDir)',
+        Filename => 'Test.js',
+        Plugins  => [qw(TidyAll::Plugin::Znuny::JavaScript::AllowedKeys::AgentPreferences)],
         Settings => {
             'TidyAll::RootDir'     => '/tmp',
             'FilePaths::Directory' => ['Kernel/Config/Files/ZZZ.xml'],
@@ -78,7 +85,10 @@ EOF
         Source => <<'EOF',
 Core.Agent.PreferencesUpdate('AnotherKey', AnotherValue);
 EOF
-        ExpectedMessageSubstring => 'Found Core.Agent.PreferencesUpdate call(s).',
+        ExpectedMessageSubstring => [
+            'Could not load AgentPreferences::AJAXUpdate::AllowedKeys',
+            'Core.Agent.PreferencesUpdate',
+        ],
     },
 );
 
