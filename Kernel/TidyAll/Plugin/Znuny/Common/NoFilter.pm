@@ -16,9 +16,22 @@ use parent qw(TidyAll::Plugin::Znuny::Base);
 
 =head1 SYNOPSIS
 
-Harmonizes "nofilter" lines.
+Harmonizes "nofilter" lines and validates the line-level and block-level markers
+C<nofilter-line>, C<nofilter-start> and C<nofilter-end>.
 
 =cut
+
+=head2 IsLineLevelNoFilterEnabled()
+
+This plugin must see the markers itself to validate them, so they are not applied to it.
+
+=cut
+
+sub IsLineLevelNoFilterEnabled {
+    my ( $Self, %Param ) = @_;
+
+    return 0;
+}
 
 sub transform_source {
     my ( $Self, $Code ) = @_;
@@ -107,6 +120,8 @@ sub validate_source {
 
     return $Code if $Self->IsPluginDisabled( Code => $Code );
 
+    $Self->_ValidateNoFilterBlocks( Code => $Code );
+
     return $Code if $Code !~ m{ nofilter \( .+? \) }xms;
 
     if ( $Code =~ m{ <!-- \s* nofilter \s* \( }xms ) {
@@ -121,6 +136,60 @@ sub validate_source {
     }
 
     return $Code;
+}
+
+=head2 _ValidateNoFilterBlocks()
+
+Checks that every C<nofilter-start> has a matching C<nofilter-end> (and vice versa) and that blocks
+are not nested. Start and end markers belong together if they name the same plugin classes
+(or both name none, which means all plugins).
+
+    $Self->_ValidateNoFilterBlocks(
+        Code => '...',
+    );
+
+=cut
+
+sub _ValidateNoFilterBlocks {
+    my ( $Self, %Param ) = @_;
+
+    my $Markers = $Self->GetNoFilterMarkers( Code => $Param{Code} );
+
+    # Start line of the currently open block per plugin class list.
+    my %OpenBlocks;
+
+    MARKER:
+    for my $Marker ( @{$Markers} ) {
+        next MARKER if $Marker->{Type} eq 'line';
+
+        my $Key = join ',', sort @{ $Marker->{Classes} };
+
+        if ( $Marker->{Type} eq 'start' ) {
+            if ( defined $OpenBlocks{$Key} ) {
+                $Self->AddErrorMessage(
+                    "Line $Marker->{Line}: Found nofilter-start inside the nofilter block that was started in line $OpenBlocks{$Key}. Blocks must not be nested."
+                );
+                next MARKER;
+            }
+
+            $OpenBlocks{$Key} = $Marker->{Line};
+            next MARKER;
+        }
+
+        # Type is end.
+        if ( !defined $OpenBlocks{$Key} ) {
+            $Self->AddErrorMessage("Line $Marker->{Line}: Found nofilter-end without matching nofilter-start.");
+            next MARKER;
+        }
+
+        delete $OpenBlocks{$Key};
+    }
+
+    for my $Line ( sort { $a <=> $b } values %OpenBlocks ) {
+        $Self->AddErrorMessage("Line $Line: Found nofilter-start without matching nofilter-end.");
+    }
+
+    return 1;
 }
 
 1;

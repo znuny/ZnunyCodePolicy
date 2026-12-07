@@ -230,6 +230,7 @@
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/CodeStyle/STDERRCheck.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/CodeStyle/TODOCheck.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Common/NoFilter.t"/>
+        <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Common/NoFilterMarkers.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Config/ACLKeysLevel3Actions.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Config/MemoryLeak.t"/>
         <File Permission="660" Location="scripts/test/TidyAll/Plugin/Znuny/Deprecated/AjaxAttachment.t"/>

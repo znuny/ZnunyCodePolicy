@@ -66,6 +66,12 @@ To remove the local commit filter in your git directory you can run the followin
 perl $WORKSPACE/ZnunyCodePolicy/scripts/uninstall-git-hooks.pl
 ```
 
+## Disabling plugins
+
+A single plugin can be disabled for a whole file with a `nofilter(<plugin class name>)` comment.
+For a single line use `nofilter-line`, for a block of lines use `nofilter-start` and `nofilter-end`.
+See [nofilter Documentation](nofilter.md) for syntax, scope and normalization rules.
+
 ## Validation Commands
 
 ```bash
