@@ -7,6 +7,8 @@
 # --
 
 ## nofilter(TidyAll::Plugin::Znuny::Common::NoFilter)
+## nofilter(TidyAll::Plugin::Znuny::Common::NoFilterMarkers)
+## nofilter(TidyAll::Plugin::Znuny::Deprecated::OTRSInfoGet)
 ## no critic (RequireExplicitPackage)
 
 use strict;
@@ -308,7 +310,7 @@ EOF
         },
         Source => <<'EOF',
 $EnvObject->ZnunyInfoGet();
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
@@ -326,7 +328,7 @@ EOF
         Source => <<'EOF',
 $EnvObject->ZnunyInfoGet();
 $EnvObject->OTRSInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Deprecated::OTRSInfoGet)
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
@@ -343,18 +345,18 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
 ## nofilter-start
-$EnvObject->ZnunyInfoGet();
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
+$EnvObject->OTRSInfoGet();
 ## nofilter-end
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();
 ## nofilter-start
-$EnvObject->ZnunyInfoGet();
-$EnvObject->ZnunyInfoGet();
+$EnvObject->OTRSInfoGet();
+$EnvObject->OTRSInfoGet();
 ## nofilter-end
 $EnvObject->ZnunyInfoGet();
 EOF
@@ -368,7 +370,7 @@ EOF
             'Framework::Version' => '7.4.1',
         },
         Source => <<'EOF',
-$EnvObject->ZnunyInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)
+$EnvObject->OTRSInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)
 EOF
         ExpectedSource => <<'EOF',
 $EnvObject->ZnunyInfoGet();    ## nofilter-line(TidyAll::Plugin::Znuny::Perl::Dumper)
